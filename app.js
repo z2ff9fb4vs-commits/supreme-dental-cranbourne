@@ -58,105 +58,142 @@ function initGSAP() {
 }
 
 // ══════════════════════════════════════════
-// CANVAS PARTICLE SYSTEM
+// DNA DOUBLE HELIX CANVAS
 // ══════════════════════════════════════════
 function initCanvas() {
   const canvas = document.getElementById('heroCanvas');
   if (!canvas) return;
   const ctx = canvas.getContext('2d');
-  let W, H, particles, mouse = { x: -999, y: -999 };
-  const COUNT = 90;
+  let W, H, time = 0;
+
+  const SPEED       = 0.0028;
+  const STRAND_GOLD = [212, 175, 55];
+  const STRAND_PURP = [180, 140, 255];
 
   function resize() {
-    W = canvas.width = canvas.offsetWidth;
+    W = canvas.width  = canvas.offsetWidth;
     H = canvas.height = canvas.offsetHeight;
   }
 
-  function randomBetween(a, b) { return a + Math.random() * (b - a); }
+  function rgb(r, g, b, a) { return `rgba(${r},${g},${b},${a})`; }
 
-  function createParticle() {
-    return {
-      x: randomBetween(0, W),
-      y: randomBetween(0, H),
-      vx: randomBetween(-0.25, 0.25),
-      vy: randomBetween(-0.25, 0.25),
-      r: randomBetween(1, 3.5),
-      opacity: randomBetween(0.08, 0.35),
-      pulse: randomBetween(0, Math.PI * 2),
-      pulseSpeed: randomBetween(0.005, 0.02),
-    };
-  }
-
-  function init() {
-    resize();
-    particles = Array.from({ length: COUNT }, createParticle);
-  }
-
-  function drawConnections() {
-    for (let i = 0; i < particles.length; i++) {
-      for (let j = i + 1; j < particles.length; j++) {
-        const dx = particles[i].x - particles[j].x;
-        const dy = particles[i].y - particles[j].y;
-        const dist = Math.sqrt(dx * dx + dy * dy);
-        if (dist < 110) {
-          ctx.beginPath();
-          ctx.strokeStyle = `rgba(59,143,209,${0.06 * (1 - dist / 110)})`;
-          ctx.lineWidth = 0.8;
-          ctx.moveTo(particles[i].x, particles[i].y);
-          ctx.lineTo(particles[j].x, particles[j].y);
-          ctx.stroke();
-        }
-      }
+  function buildStrands() {
+    const cx     = W * 0.72;
+    const radius = Math.max(36, Math.min(W * 0.09, 80));
+    const period = Math.max(160, H * 0.25);
+    const N      = 360;
+    const s1 = [], s2 = [];
+    for (let i = 0; i <= N; i++) {
+      const y = (i / N) * H;
+      const a = (y / period) * Math.PI * 2 + time;
+      s1.push({ x: cx + radius * Math.cos(a), y, z: Math.sin(a) });
+      s2.push({ x: cx + radius * Math.cos(a + Math.PI), y, z: Math.sin(a + Math.PI) });
     }
+    return { s1, s2, cx, radius, period };
   }
 
-  function animate() {
+  function drawFrame() {
     ctx.clearRect(0, 0, W, H);
-    drawConnections();
+    time += SPEED;
 
-    particles.forEach(p => {
-      p.pulse += p.pulseSpeed;
-      const r = p.r + Math.sin(p.pulse) * 0.5;
-      const opacity = p.opacity + Math.sin(p.pulse * 1.3) * 0.06;
+    const { s1, s2, cx, radius, period } = buildStrands();
 
-      // Mouse repulsion
-      const mdx = p.x - mouse.x;
-      const mdy = p.y - mouse.y;
-      const mdist = Math.sqrt(mdx * mdx + mdy * mdy);
-      if (mdist < 100) {
-        const force = (100 - mdist) / 100;
-        p.x += (mdx / mdist) * force * 1.5;
-        p.y += (mdy / mdist) * force * 1.5;
-      }
+    // ── Rungs (back → front sorted for depth) ──
+    const rungStep = Math.max(6, Math.floor(period / 10));
+    const rungs = [];
+    for (let y = 0; y < H; y += rungStep) {
+      const a  = (y / period) * Math.PI * 2 + time;
+      const z  = Math.sin(a);
+      rungs.push({ x1: cx + radius * Math.cos(a), x2: cx + radius * Math.cos(a + Math.PI), y, z, a });
+    }
+    rungs.sort((a, b) => a.z - b.z);
 
-      p.x += p.vx;
-      p.y += p.vy;
-      if (p.x < -10) p.x = W + 10;
-      if (p.x > W + 10) p.x = -10;
-      if (p.y < -10) p.y = H + 10;
-      if (p.y > H + 10) p.y = -10;
+    rungs.forEach(r => {
+      const depth   = (r.z + 1) / 2;          // 0 = back, 1 = front
+      const opacity = 0.04 + depth * 0.28;
+      const lw      = 0.5 + depth * 1.5;
+      const dotR    = 1.5 + depth * 3.5;
+
+      ctx.save();
+      if (depth > 0.65) { ctx.shadowBlur = 8; ctx.shadowColor = rgb(...STRAND_GOLD, 0.5); }
+      ctx.beginPath();
+      ctx.moveTo(r.x1, r.y);
+      ctx.lineTo(r.x2, r.y);
+      ctx.strokeStyle = rgb(...STRAND_GOLD, opacity);
+      ctx.lineWidth   = lw;
+      ctx.stroke();
+      ctx.restore();
+
+      // Nucleotide dots
+      ctx.beginPath();
+      ctx.arc(r.x1, r.y, dotR, 0, Math.PI * 2);
+      ctx.fillStyle = rgb(...STRAND_GOLD, Math.min(opacity + 0.15, 0.9));
+      ctx.fill();
 
       ctx.beginPath();
-      ctx.arc(p.x, p.y, r, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255,255,255,${opacity})`;
+      ctx.arc(r.x2, r.y, dotR * 0.8, 0, Math.PI * 2);
+      ctx.fillStyle = rgb(...STRAND_PURP, Math.min(opacity + 0.1, 0.8));
       ctx.fill();
     });
 
-    requestAnimationFrame(animate);
+    // ── Strand 1 (gold) — segment-by-segment for depth ──
+    for (let i = 1; i < s1.length; i++) {
+      const depth = (s1[i].z + 1) / 2;
+      const alpha = 0.07 + depth * 0.55;
+      const lw    = 0.5 + depth * 2.5;
+      ctx.save();
+      if (depth > 0.7) { ctx.shadowBlur = 10; ctx.shadowColor = rgb(...STRAND_GOLD, 0.5); }
+      ctx.beginPath();
+      ctx.moveTo(s1[i - 1].x, s1[i - 1].y);
+      ctx.lineTo(s1[i].x,     s1[i].y);
+      ctx.strokeStyle = rgb(...STRAND_GOLD, alpha);
+      ctx.lineWidth   = lw;
+      ctx.lineJoin    = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ── Strand 2 (purple) ──
+    for (let i = 1; i < s2.length; i++) {
+      const depth = (s2[i].z + 1) / 2;
+      const alpha = 0.05 + depth * 0.38;
+      const lw    = 0.5 + depth * 2;
+      ctx.save();
+      if (depth > 0.7) { ctx.shadowBlur = 8; ctx.shadowColor = rgb(...STRAND_PURP, 0.4); }
+      ctx.beginPath();
+      ctx.moveTo(s2[i - 1].x, s2[i - 1].y);
+      ctx.lineTo(s2[i].x,     s2[i].y);
+      ctx.strokeStyle = rgb(...STRAND_PURP, alpha);
+      ctx.lineWidth   = lw;
+      ctx.lineJoin    = 'round';
+      ctx.stroke();
+      ctx.restore();
+    }
+
+    // ── Vertical edge fade (top & bottom) ──
+    const fade = ctx.createLinearGradient(0, 0, 0, H);
+    fade.addColorStop(0,    'rgba(10,0,24,1)');
+    fade.addColorStop(0.12, 'rgba(10,0,24,0)');
+    fade.addColorStop(0.88, 'rgba(10,0,24,0)');
+    fade.addColorStop(1,    'rgba(10,0,24,1)');
+    ctx.fillStyle = fade;
+    ctx.fillRect(0, 0, W, H);
+
+    // ── Left-side fade (to keep text readable) ──
+    const left = ctx.createLinearGradient(0, 0, W, 0);
+    left.addColorStop(0,    'rgba(10,0,24,0.95)');
+    left.addColorStop(0.45, 'rgba(10,0,24,0.5)');
+    left.addColorStop(0.6,  'rgba(10,0,24,0)');
+    left.addColorStop(1,    'rgba(10,0,24,0)');
+    ctx.fillStyle = left;
+    ctx.fillRect(0, 0, W, H);
+
+    requestAnimationFrame(drawFrame);
   }
 
-  init();
-  animate();
-
-  window.addEventListener('resize', () => { resize(); });
-  document.querySelector('.hero').addEventListener('mousemove', e => {
-    const rect = canvas.getBoundingClientRect();
-    mouse.x = e.clientX - rect.left;
-    mouse.y = e.clientY - rect.top;
-  });
-  document.querySelector('.hero').addEventListener('mouseleave', () => {
-    mouse.x = -999; mouse.y = -999;
-  });
+  resize();
+  drawFrame();
+  window.addEventListener('resize', resize);
 }
 
 // ══════════════════════════════════════════
